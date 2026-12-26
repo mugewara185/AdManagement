@@ -1,9 +1,20 @@
-import type { FilterQuery, Model, SortOrder, UpdateQuery } from "mongoose";
+import {
+  Types,
+  type FilterQuery,
+  type Model,
+  type SortOrder,
+  type UpdateQuery,
+} from "mongoose";
+import { AppError } from "@/modules/shared/errors/app-error";
 
 export interface FindOptions {
   limit?: number;
   skip?: number;
   sort?: Record<string, SortOrder>;
+}
+
+export function isStrictObjectId(id: string): boolean {
+  return Types.ObjectId.isValid(id) && new Types.ObjectId(id).toString() === id;
 }
 
 export abstract class BaseRepository<T> {
@@ -13,7 +24,14 @@ export abstract class BaseRepository<T> {
     this.model = model;
   }
 
+  protected assertValidId(id: string): void {
+    if (!isStrictObjectId(id)) {
+      throw AppError.badRequest("Invalid resource ID", { id });
+    }
+  }
+
   async findById(id: string): Promise<T | null> {
+    this.assertValidId(id);
     const doc = await this.model.findById(id).lean<T>().exec();
     return doc ?? null;
   }
@@ -38,10 +56,11 @@ export abstract class BaseRepository<T> {
 
   async create(data: Partial<T>): Promise<T> {
     const created = await this.model.create(data);
-    return created.toObject() as T;
+    return created.toObject<T>();
   }
 
   async updateById(id: string, update: UpdateQuery<T>): Promise<T | null> {
+    this.assertValidId(id);
     const updated = await this.model
       .findByIdAndUpdate(id, update, { new: true, runValidators: true })
       .lean<T>()
@@ -51,6 +70,7 @@ export abstract class BaseRepository<T> {
   }
 
   async deleteById(id: string): Promise<T | null> {
+    this.assertValidId(id);
     const deleted = await this.model.findByIdAndDelete(id).lean<T>().exec();
     return deleted ?? null;
   }

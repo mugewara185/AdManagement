@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { AppError, ERROR_CODES } from "@/modules/shared/errors/app-error";
+import { logger } from "@/modules/shared/logging/logger";
 
 export interface ApiSuccessResponse<T> {
   success: true;
@@ -46,6 +47,14 @@ function formatZodIssues(error: ZodError): Array<{ path: string; message: string
 
 export function fail(error: unknown): NextResponse<ApiErrorResponse> {
   if (error instanceof AppError) {
+    if (error.statusCode >= 500) {
+      logger.error("Operational server error", {
+        code: error.code,
+        status: error.statusCode,
+        error,
+      });
+    }
+
     return NextResponse.json(
       {
         error: {
@@ -72,6 +81,8 @@ export function fail(error: unknown): NextResponse<ApiErrorResponse> {
       { status: 400 },
     );
   }
+
+  logger.error("Unhandled API error", { error });
 
   return NextResponse.json(
     {
