@@ -89,7 +89,7 @@ if (!cached.promise) {
     .then((instance) => {
       cached.conn = instance;
 
-      const db = instance.connection.db;
+      const db = instance.connection?.db;
 
       if (db) {
         logger.info("MongoDB connected successfully", {
