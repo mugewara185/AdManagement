@@ -1,11 +1,13 @@
 import type { OrganizationContext } from "@/modules/shared/context/organization-context";
 import {
+  decryptSecret,
   encryptSecret,
   getEncryptionKeyRingFromEnv,
   type EncryptionKeyRing,
 } from "@/modules/shared/crypto/encryption";
 import { connectToDatabase } from "@/modules/shared/database/connection";
-import { AppError } from "@/modules/shared/errors/app-error";
+import { AppError, ERROR_CODES } from "@/modules/shared/errors/app-error";
+import { logger } from "@/modules/shared/logging/logger";
 import {
   createMetaProviderFromEnv,
 } from "@/modules/social-accounts/providers/meta/meta.provider";
@@ -175,6 +177,73 @@ export class SocialConnectionService {
     return updated;
   }
 
+  /**
+   * Internal server-only helper to retrieve and decrypt a usable access token
+   * for an organization-owned connection. Never expose the returned token to
+   * controllers or clients.
+   */
+  async getUsableAccessTokenForOrganization(
+    organizationId: string,
+    connectionId: string,
+  ): Promise<{ connection: SocialConnectionEntity; accessToken: string }> {
+    await this.ensureDbConnection();
+
+    const record = await this.connections.findWithCredentialsByIdForOrganization(
+      organizationId,
+      connectionId,
+    );
+
+    if (!record) {
+      throw AppError.notFound("Social connection not found", { connectionId });
+    }
+
+    if (record.status === "EXPIRED") {
+      throw new AppError({
+        statusCode: 401,
+        code: ERROR_CODES.UNAUTHORIZED,
+        message: "Social connection token has expired; please reconnect",
+        details: { connectionId },
+      });
+    }
+
+    if (record.status !== "ACTIVE") {
+      throw AppError.conflict(
+        `Social connection is not active (status: ${record.status})`,
+        { connectionId, status: record.status },
+      );
+    }
+
+    if (record.tokenExpiresAt && record.tokenExpiresAt.getTime() <= Date.now()) {
+      await this.connections.updateStatusForOrganization(
+        organizationId,
+        connectionId,
+        "EXPIRED",
+        "TOKEN_EXPIRED",
+      );
+      throw new AppError({
+        statusCode: 401,
+        code: ERROR_CODES.UNAUTHORIZED,
+        message: "Social connection token has expired; please reconnect",
+        details: { connectionId },
+      });
+    }
+
+    const encryptedAccessToken = record.credentials?.accessToken;
+    if (!encryptedAccessToken) {
+      throw AppError.conflict("Social connection has no usable credentials", {
+        connectionId,
+      });
+    }
+
+    const accessToken = decryptSecret(encryptedAccessToken, this.keyRingFactory());
+    const { credentials: _credentials, ...safeConnection } = record;
+
+    return {
+      connection: safeConnection,
+      accessToken,
+    };
+  }
+
   async disconnectConnection(
     context: OrganizationContext,
     connectionId: string,
@@ -190,11 +259,38 @@ export class SocialConnectionService {
       throw AppError.notFound("Social connection not found", { connectionId });
     }
 
-    await this.accounts.disconnectByConnectionForOrganization(
-      context.organizationId,
-      connectionId,
-      "CONNECTION_REVOKED",
-    );
+    try {
+      await this.accounts.disconnectByConnectionForOrganization(
+        context.organizationId,
+        connectionId,
+        "CONNECTION_REVOKED",
+      );
+    } catch (error) {
+      logger.error("Failed to disconnect linked social accounts after revocation", {
+        organizationId: context.organizationId,
+        connectionId,
+        error,
+      });
+
+      // Keep credentials unset and mark connection ERROR so callers can safely retry
+      // disconnectConnection() to finish propagating account disconnection.
+      await this.connections
+        .updateStatusForOrganization(
+          context.organizationId,
+          connectionId,
+          "ERROR",
+          "ACCOUNT_DISCONNECT_FAILED",
+        )
+        .catch(() => undefined);
+
+      throw new AppError({
+        statusCode: 500,
+        code: ERROR_CODES.INTERNAL_SERVER_ERROR,
+        message:
+          "Connection credentials were revoked, but linked accounts could not be disconnected. Please retry disconnect.",
+        details: { connectionId },
+      });
+    }
 
     return revoked;
   }

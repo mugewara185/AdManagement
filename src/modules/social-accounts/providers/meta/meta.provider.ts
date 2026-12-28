@@ -3,12 +3,15 @@ import {
   MetaClient,
 } from "@/modules/social-accounts/providers/meta/meta.client";
 import {
+  mapMetaAdAccount,
   mapMetaGrantedPermissions,
   mapMetaTokenResponse,
   mapMetaUserIdentity,
 } from "@/modules/social-accounts/providers/meta/meta.mapper";
 import type {
   MetaAuthorizationUrlInput,
+  MetaDiscoveredAdAccount,
+  MetaListAdAccountsOptions,
   MetaOAuthProvider,
   MetaTokenResult,
   MetaUserIdentity,
@@ -17,10 +20,14 @@ import type {
 const META_OAUTH_DIALOG_ORIGIN = "https://www.facebook.com";
 
 /**
- * Default least-privilege scope list for Phase 2B.1 connection verification.
- * Must be verified against current Meta Marketing API docs before live rollout.
+ * Default scopes for AdManagement Meta integration (reading + future publishing).
+ * Does not request `business_management` unless a specific endpoint requires it.
+ * Note: App Review / permissions approval must be verified in Meta Developer Console.
  */
-export const DEFAULT_META_OAUTH_SCOPES = ["ads_read"] as const;
+export const DEFAULT_META_OAUTH_SCOPES = ["ads_read", "ads_management"] as const;
+
+const DEFAULT_AD_ACCOUNTS_PAGE_SIZE = 50;
+const DEFAULT_AD_ACCOUNTS_MAX_PAGES = 10;
 
 export class MetaProvider implements MetaOAuthProvider {
   constructor(private readonly client: MetaClient) {}
@@ -62,6 +69,47 @@ export class MetaProvider implements MetaOAuthProvider {
   async getGrantedPermissions(accessToken: string): Promise<string[]> {
     const dto = await this.client.getGrantedPermissions(accessToken);
     return mapMetaGrantedPermissions(dto);
+  }
+
+  async listAccessibleAdAccounts(
+    accessToken: string,
+    options: MetaListAdAccountsOptions = {},
+  ): Promise<MetaDiscoveredAdAccount[]> {
+    const pageSize = options.pageSize ?? DEFAULT_AD_ACCOUNTS_PAGE_SIZE;
+    const maxPages = options.maxPages ?? DEFAULT_AD_ACCOUNTS_MAX_PAGES;
+    const results: MetaDiscoveredAdAccount[] = [];
+    const seenCursors = new Set<string>();
+    let after: string | undefined;
+
+    for (let page = 0; page < maxPages; page += 1) {
+      const dto = await this.client.getAdAccountsPage(accessToken, {
+        limit: pageSize,
+        ...(after ? { after } : {}),
+      });
+
+      for (const account of dto.data) {
+        results.push(mapMetaAdAccount(account));
+      }
+
+      const hasNext = Boolean(dto.paging?.next);
+      const nextCursor = dto.paging?.cursors?.after;
+      if (!hasNext || !nextCursor || seenCursors.has(nextCursor)) {
+        break;
+      }
+
+      seenCursors.add(nextCursor);
+      after = nextCursor;
+    }
+
+    return results;
+  }
+
+  async getAdAccount(
+    accessToken: string,
+    externalAccountId: string,
+  ): Promise<MetaDiscoveredAdAccount> {
+    const dto = await this.client.getAdAccount(accessToken, externalAccountId);
+    return mapMetaAdAccount(dto);
   }
 }
 

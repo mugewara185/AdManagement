@@ -8,6 +8,7 @@ vi.mock("@/modules/shared/database/connection", () => ({
 
 import {
   decryptSecret,
+  encryptSecret,
   type EncryptionKeyRing,
 } from "@/modules/shared/crypto/encryption";
 import type { OrganizationContext } from "@/modules/shared/context/organization-context";
@@ -204,5 +205,70 @@ describe("SocialConnectionService", () => {
     });
 
     expect(accounts.disconnectByConnectionForOrganization).not.toHaveBeenCalled();
+  });
+
+  it("decrypts usable access token for active connection and rejects expired/revoked connections", async () => {
+    const encrypted = encryptSecret("live_internal_token", keyRing);
+    const findWithCredentials = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ...safeConnection,
+        credentials: { accessToken: encrypted },
+      })
+      .mockResolvedValueOnce({
+        ...safeConnection,
+        status: "EXPIRED",
+        credentials: { accessToken: encrypted },
+      })
+      .mockResolvedValueOnce({
+        ...safeConnection,
+        status: "REVOKED",
+      });
+
+    const { service } = createService({
+      connections: {
+        findWithCredentialsByIdForOrganization: findWithCredentials,
+      },
+    });
+
+    const usable = await service.getUsableAccessTokenForOrganization(orgId, connectionId);
+    expect(usable.accessToken).toBe("live_internal_token");
+    expect("credentials" in usable.connection).toBe(false);
+
+    await expect(
+      service.getUsableAccessTokenForOrganization(orgId, connectionId),
+    ).rejects.toMatchObject({
+      statusCode: 401,
+      code: ERROR_CODES.UNAUTHORIZED,
+    });
+
+    await expect(
+      service.getUsableAccessTokenForOrganization(orgId, connectionId),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: ERROR_CODES.CONFLICT,
+    });
+  });
+
+  it("marks connection ERROR with safe code if linked account disconnection fails after revocation", async () => {
+    const { service, connections } = createService({
+      accounts: {
+        disconnectByConnectionForOrganization: vi
+          .fn()
+          .mockRejectedValue(new Error("db write failure")),
+      },
+    });
+
+    await expect(service.disconnectConnection(context, connectionId)).rejects.toMatchObject({
+      statusCode: 500,
+      code: ERROR_CODES.INTERNAL_SERVER_ERROR,
+    });
+
+    expect(connections.updateStatusForOrganization).toHaveBeenCalledWith(
+      orgId,
+      connectionId,
+      "ERROR",
+      "ACCOUNT_DISCONNECT_FAILED",
+    );
   });
 });

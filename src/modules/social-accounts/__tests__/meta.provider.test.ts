@@ -42,6 +42,92 @@ describe("MetaProvider and MetaClient", () => {
     expect(url.searchParams.get("state")).toBe("opaque_state_123");
     expect(url.searchParams.get("response_type")).toBe("code");
     expect(url.searchParams.get("scope")).toBe(DEFAULT_META_OAUTH_SCOPES.join(","));
+    expect(DEFAULT_META_OAUTH_SCOPES).toContain("ads_read");
+    expect(DEFAULT_META_OAUTH_SCOPES).toContain("ads_management");
+    expect(DEFAULT_META_OAUTH_SCOPES).not.toContain("business_management");
+  });
+
+  it("discovers accessible ad accounts across multiple paginated pages", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [
+            {
+              id: "12345",
+              name: "Account One",
+              currency: "inr",
+              timezone_name: "Asia/Kolkata",
+              account_status: 1,
+            },
+          ],
+          paging: {
+            cursors: { after: "cursor_page_2" },
+            next: "https://graph.facebook.com/v22.0/me/adaccounts?after=cursor_page_2",
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [
+            {
+              id: "act_67890",
+              name: "Account Two",
+              currency: "USD",
+              timezone_name: "UTC",
+              account_status: 2,
+            },
+          ],
+          paging: { cursors: { after: "cursor_end" } },
+        }),
+      );
+
+    const provider = new MetaProvider(new MetaClient(testConfig, fetchMock));
+    const accounts = await provider.listAccessibleAdAccounts("secret_tok", { pageSize: 1 });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(accounts).toEqual([
+      {
+        externalAccountId: "act_12345",
+        name: "Account One",
+        currency: "INR",
+        timezone: "Asia/Kolkata",
+        platformStatusCode: 1,
+        accountStatus: "ACTIVE",
+      },
+      {
+        externalAccountId: "act_67890",
+        name: "Account Two",
+        currency: "USD",
+        timezone: "UTC",
+        platformStatusCode: 2,
+        accountStatus: "DISABLED",
+      },
+    ]);
+  });
+
+  it("returns empty array when no ad accounts are accessible", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ data: [] }));
+
+    const provider = new MetaProvider(new MetaClient(testConfig, fetchMock));
+    const accounts = await provider.listAccessibleAdAccounts("secret_tok");
+
+    expect(accounts).toEqual([]);
+  });
+
+  it("rejects malformed ad account pagination responses", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ data: [{ bad: true }] }));
+
+    const provider = new MetaProvider(new MetaClient(testConfig, fetchMock));
+
+    await expect(provider.listAccessibleAdAccounts("secret_tok")).rejects.toMatchObject({
+      statusCode: 502,
+      code: ERROR_CODES.INTERNAL_SERVER_ERROR,
+    });
   });
 
   it("exchanges code for short-lived token and long-lived token without automatic retries", async () => {

@@ -6,13 +6,18 @@ import {
   mapMetaErrorToAppError,
 } from "@/modules/social-accounts/providers/meta/meta.errors";
 import {
+  metaAdAccountSchema,
+  metaAdAccountsPageSchema,
   metaPermissionsResponseSchema,
   metaTokenResponseSchema,
   metaUserIdentityResponseSchema,
+  type MetaAdAccountDto,
+  type MetaAdAccountsPageDto,
   type MetaPermissionsResponseDto,
   type MetaTokenResponseDto,
   type MetaUserIdentityResponseDto,
 } from "@/modules/social-accounts/providers/meta/meta.schemas";
+import { normalizeMetaAccountId } from "@/modules/social-accounts/providers/meta/meta.mapper";
 import type { MetaConfig } from "@/modules/social-accounts/providers/meta/meta.types";
 
 if (typeof window !== "undefined") {
@@ -187,6 +192,46 @@ export class MetaClient {
     const url = this.buildGraphUrl("/me/permissions", {});
 
     return this.requestJson(url, metaPermissionsResponseSchema, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+  }
+
+  async getAdAccountsPage(
+    accessToken: string,
+    options: { after?: string; limit?: number } = {},
+  ): Promise<MetaAdAccountsPageDto> {
+    const params: Record<string, string> = {
+      fields: "id,name,currency,timezone_name,account_status",
+      limit: String(options.limit ?? 50),
+    };
+
+    if (options.after) {
+      params.after = options.after;
+    }
+
+    const url = this.buildGraphUrl("/me/adaccounts", params);
+
+    return this.requestJson(url, metaAdAccountsPageSchema, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+  }
+
+  async getAdAccount(
+    accessToken: string,
+    externalAccountId: string,
+  ): Promise<MetaAdAccountDto> {
+    const normalizedId = normalizeMetaAccountId(externalAccountId);
+    const url = this.buildGraphUrl(`/${normalizedId}`, {
+      fields: "id,name,currency,timezone_name,account_status",
+    });
+
+    return this.requestJson(url, metaAdAccountSchema, {
       method: "GET",
       headers: {
         Authorization: `Bearer ${accessToken}`,
