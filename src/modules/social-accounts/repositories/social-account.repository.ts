@@ -289,6 +289,33 @@ export class SocialAccountRepository extends BaseRepository<SocialAccountDocumen
 
     return this.findByIdForOrganization(organizationId, id);
   }
+
+  async disconnectByConnectionForOrganization(
+    organizationId: string,
+    connectionId: string,
+    lastErrorCode = "CONNECTION_REVOKED",
+  ): Promise<number> {
+    this.assertValidId(organizationId);
+    this.assertValidId(connectionId);
+
+    const result = await this.model
+      .updateMany(
+        {
+          organizationId: new Types.ObjectId(organizationId),
+          connectionId: new Types.ObjectId(connectionId),
+          archivedAt: { $exists: false },
+        },
+        {
+          $set: {
+            status: "DISCONNECTED",
+            lastErrorCode,
+          },
+        },
+      )
+      .exec();
+
+    return result.modifiedCount ?? 0;
+  }
 }
 
 export const socialAccountRepository = new SocialAccountRepository();

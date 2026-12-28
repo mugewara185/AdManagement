@@ -16,6 +16,11 @@ export const envSchema = z.object({
   TOKEN_ENCRYPTION_KEY: z.string().min(1).optional(),
   TOKEN_ENCRYPTION_KEYS: z.string().min(1).optional(),
   TOKEN_ENCRYPTION_KEY_VERSION: z.string().min(1).optional(),
+  APP_BASE_URL: z.string().url().optional(),
+  META_APP_ID: z.string().min(1).optional(),
+  META_APP_SECRET: z.string().min(1).optional(),
+  META_GRAPH_API_VERSION: z.string().min(1).optional(),
+  META_OAUTH_REDIRECT_URI: z.string().url().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
