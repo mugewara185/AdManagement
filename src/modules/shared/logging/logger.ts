@@ -11,9 +11,13 @@ const SENSITIVE_KEY_PATTERN =
   /pass(word)?|token|secret|authorization|cookie|credential|api[-_]?key|mongodb[-_]?uri/i;
 
 const MONGO_URI_CREDENTIALS_PATTERN = /(mongodb(?:\+srv)?:\/\/)([^:@/\s]+):([^@/\s]+)@/gi;
+const URL_SECRET_QUERY_PATTERN =
+  /([?&](?:access_token|refresh_token|client_secret|code)=)([^&#\s]+)/gi;
 
 function maskCredentials(value: string): string {
-  return value.replace(MONGO_URI_CREDENTIALS_PATTERN, "$1[REDACTED]:[REDACTED]@");
+  return value
+    .replace(MONGO_URI_CREDENTIALS_PATTERN, "$1[REDACTED]:[REDACTED]@")
+    .replace(URL_SECRET_QUERY_PATTERN, "$1[REDACTED]");
 }
 
 function sanitizeValue(value: unknown, seen = new WeakSet<object>()): unknown {

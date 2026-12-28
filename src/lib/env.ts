@@ -13,6 +13,8 @@ export const envSchema = z.object({
       (value) => value.startsWith("mongodb://") || value.startsWith("mongodb+srv://"),
       "MONGODB_URI must start with mongodb:// or mongodb+srv://",
     ),
+  TOKEN_ENCRYPTION_KEY: z.string().min(1).optional(),
+  TOKEN_ENCRYPTION_KEY_VERSION: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
