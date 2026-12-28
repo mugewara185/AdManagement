@@ -105,4 +105,57 @@ describe("crypto/encryption", () => {
     expect(hash1).toBe(hash2);
     expect(hash1).not.toBe(hash3);
   });
+
+  describe("versioned key ring configuration", () => {
+    it("encrypts with the active key version and decrypts records encrypted with an older retained key", () => {
+      const keyV1 = randomBytes(32).toString("base64");
+      const keyV2 = randomBytes(32).toString("base64");
+
+      const oldRing = getEncryptionKeyRingFromEnv({
+        TOKEN_ENCRYPTION_KEYS: JSON.stringify({ v1: keyV1 }),
+        TOKEN_ENCRYPTION_KEY_VERSION: "v1",
+      });
+      const oldSecret = encryptSecret("legacy-token", oldRing);
+      expect(oldSecret.keyVersion).toBe("v1");
+
+      const rotatedRing = getEncryptionKeyRingFromEnv({
+        TOKEN_ENCRYPTION_KEYS: JSON.stringify({ v1: keyV1, v2: keyV2 }),
+        TOKEN_ENCRYPTION_KEY_VERSION: "v2",
+      });
+      const newSecret = encryptSecret("fresh-token", rotatedRing);
+
+      expect(newSecret.keyVersion).toBe("v2");
+      expect(decryptSecret(oldSecret, rotatedRing)).toBe("legacy-token");
+      expect(decryptSecret(newSecret, rotatedRing)).toBe("fresh-token");
+    });
+
+    it("rejects missing active key version or active version absent from TOKEN_ENCRYPTION_KEYS", () => {
+      const keyV1 = randomBytes(32).toString("base64");
+
+      expect(() =>
+        getEncryptionKeyRingFromEnv({
+          TOKEN_ENCRYPTION_KEYS: JSON.stringify({ v1: keyV1 }),
+        }),
+      ).toThrow(/TOKEN_ENCRYPTION_KEY_VERSION is required/i);
+
+      expect(() =>
+        getEncryptionKeyRingFromEnv({
+          TOKEN_ENCRYPTION_KEYS: JSON.stringify({ v1: keyV1 }),
+          TOKEN_ENCRYPTION_KEY_VERSION: "v2",
+        }),
+      ).toThrow(/missing from TOKEN_ENCRYPTION_KEYS/i);
+    });
+
+    it("rejects invalid key lengths inside TOKEN_ENCRYPTION_KEYS", () => {
+      const validKey = randomBytes(32).toString("base64");
+      const shortKey = randomBytes(16).toString("base64");
+
+      expect(() =>
+        getEncryptionKeyRingFromEnv({
+          TOKEN_ENCRYPTION_KEYS: JSON.stringify({ v1: validKey, v2: shortKey }),
+          TOKEN_ENCRYPTION_KEY_VERSION: "v1",
+        }),
+      ).toThrow(/32 bytes/i);
+    });
+  });
 });

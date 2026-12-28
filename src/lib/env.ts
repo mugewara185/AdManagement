@@ -14,6 +14,7 @@ export const envSchema = z.object({
       "MONGODB_URI must start with mongodb:// or mongodb+srv://",
     ),
   TOKEN_ENCRYPTION_KEY: z.string().min(1).optional(),
+  TOKEN_ENCRYPTION_KEYS: z.string().min(1).optional(),
   TOKEN_ENCRYPTION_KEY_VERSION: z.string().min(1).optional(),
 });
 

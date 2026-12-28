@@ -124,6 +124,77 @@ describe("Social Account repositories", () => {
       expect(rawModel.create).not.toHaveBeenCalled();
     });
 
+    it("registers a new account when organization and platform match", async () => {
+      const findChain = createQueryChain<SocialAccountDocument>();
+      findChain.exec.mockResolvedValueOnce(null);
+
+      const rawModel = {
+        findOne: vi.fn(() => findChain),
+        create: vi.fn().mockResolvedValueOnce({
+          toObject: () => sampleAccountDoc,
+        }),
+      };
+      const connectionRepo = {
+        findByIdForOrganization: vi.fn().mockResolvedValue({
+          _id: connectionId,
+          organizationId: orgId,
+          platform: "META",
+        }),
+      } as unknown as SocialConnectionRepository;
+
+      const repo = new SocialAccountRepository(
+        rawModel as unknown as Model<SocialAccountDocument>,
+        connectionRepo,
+      );
+
+      const created = await repo.registerOrReactivateForOrganization(orgId, userId, {
+        connectionId,
+        platform: "META",
+        externalAccountId: "act_123456",
+        name: "Primary INR Account",
+      });
+
+      expect(created._id).toBe(accountId);
+      expect(created.platform).toBe("META");
+      expect(rawModel.create).toHaveBeenCalledTimes(1);
+    });
+
+    it("rejects registering an account when connection platform differs from account platform", async () => {
+      const rawModel = {
+        findOne: vi.fn(),
+        findOneAndUpdate: vi.fn(),
+        create: vi.fn(),
+      };
+      const connectionRepo = {
+        findByIdForOrganization: vi.fn().mockResolvedValue({
+          _id: connectionId,
+          organizationId: orgId,
+          platform: "GOOGLE_ADS",
+        }),
+      } as unknown as SocialConnectionRepository;
+
+      const repo = new SocialAccountRepository(
+        rawModel as unknown as Model<SocialAccountDocument>,
+        connectionRepo,
+      );
+
+      await expect(
+        repo.registerOrReactivateForOrganization(orgId, userId, {
+          connectionId,
+          platform: "META",
+          externalAccountId: "act_123456",
+          name: "Mismatched Account",
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        code: ERROR_CODES.BAD_REQUEST,
+      });
+
+      expect(rawModel.findOne).not.toHaveBeenCalled();
+      expect(rawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(rawModel.create).not.toHaveBeenCalled();
+    });
+
     it("throws 409 CONFLICT when registering a duplicate active account in the same organization", async () => {
       const chain = createQueryChain<SocialAccountDocument>();
       chain.exec.mockResolvedValueOnce(sampleAccountDoc);
@@ -136,6 +207,7 @@ describe("Social Account repositories", () => {
         findByIdForOrganization: vi.fn().mockResolvedValue({
           _id: connectionId,
           organizationId: orgId,
+          platform: "META",
         }),
       } as unknown as SocialConnectionRepository;
 
@@ -178,6 +250,7 @@ describe("Social Account repositories", () => {
         findByIdForOrganization: vi.fn().mockResolvedValue({
           _id: connectionId,
           organizationId: orgId,
+          platform: "META",
         }),
       } as unknown as SocialConnectionRepository;
 

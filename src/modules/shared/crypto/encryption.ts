@@ -53,8 +53,59 @@ export function decodeEncryptionKey(rawKey: string | undefined): Buffer {
 export function getEncryptionKeyRingFromEnv(
   source: Record<string, string | undefined> = process.env,
 ): EncryptionKeyRing {
-  const activeKeyVersion =
-    source.TOKEN_ENCRYPTION_KEY_VERSION?.trim() || DEFAULT_KEY_VERSION;
+  const rawKeysJson = source.TOKEN_ENCRYPTION_KEYS?.trim();
+  const configuredVersion = source.TOKEN_ENCRYPTION_KEY_VERSION?.trim();
+
+  if (rawKeysJson) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawKeysJson);
+    } catch {
+      throw new Error("TOKEN_ENCRYPTION_KEYS must be valid JSON");
+    }
+
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("TOKEN_ENCRYPTION_KEYS must be a JSON object mapping versions to base64 keys");
+    }
+
+    const entries = Object.entries(parsed as Record<string, unknown>);
+    if (entries.length === 0) {
+      throw new Error("TOKEN_ENCRYPTION_KEYS must contain at least one key");
+    }
+
+    const keys: Record<string, Buffer> = {};
+    for (const [version, value] of entries) {
+      const normalizedVersion = version.trim();
+      if (!normalizedVersion) {
+        throw new Error("TOKEN_ENCRYPTION_KEYS contains an empty key version");
+      }
+      if (typeof value !== "string") {
+        throw new Error(
+          `Encryption key for version ${normalizedVersion} must be a base64 string`,
+        );
+      }
+      keys[normalizedVersion] = decodeEncryptionKey(value);
+    }
+
+    if (!configuredVersion) {
+      throw new Error(
+        "TOKEN_ENCRYPTION_KEY_VERSION is required when TOKEN_ENCRYPTION_KEYS is set",
+      );
+    }
+
+    if (!keys[configuredVersion]) {
+      throw new Error(
+        `Active encryption key version '${configuredVersion}' is missing from TOKEN_ENCRYPTION_KEYS`,
+      );
+    }
+
+    return {
+      activeKeyVersion: configuredVersion,
+      keys,
+    };
+  }
+
+  const activeKeyVersion = configuredVersion || DEFAULT_KEY_VERSION;
   const key = decodeEncryptionKey(source.TOKEN_ENCRYPTION_KEY);
 
   return {

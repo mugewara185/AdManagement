@@ -70,6 +70,17 @@ export class SocialAccountRepository extends BaseRepository<SocialAccountDocumen
       });
     }
 
+    if (connection.platform !== input.platform) {
+      throw AppError.badRequest(
+        "Social connection platform does not match account platform",
+        {
+          connectionId: input.connectionId,
+          connectionPlatform: connection.platform,
+          accountPlatform: input.platform,
+        },
+      );
+    }
+
     const existing = await this.model
       .findOne({
         organizationId: new Types.ObjectId(organizationId),
