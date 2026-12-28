@@ -86,7 +86,7 @@ if (!cached.promise) {
     .connect(env.MONGODB_URI, {
       bufferCommands: false,
     })
-    .then(async (instance) => {
+    .then((instance) => {
       cached.conn = instance;
 
       const db = instance.connection.db;
@@ -94,13 +94,6 @@ if (!cached.promise) {
       if (db) {
         logger.info("MongoDB connected successfully", {
           database: db.databaseName,
-        });
-
-        const collections = await db.listCollections().toArray();
-
-        logger.info("MongoDB collections", {
-          database: db.databaseName,
-          collections: collections.map((collection) => collection.name),
         });
       }
 
