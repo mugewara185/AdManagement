@@ -74,7 +74,7 @@ describe("CampaignService", () => {
     expect(repo.updateByIdForOrganization).not.toHaveBeenCalled();
   });
 
-  it("rejects PATCH when updated endDate precedes existing startDate", async () => {
+  it("rejects PATCH when updated endDate precedes existing startDate or updated startDate follows existing endDate", async () => {
     const { service, repo } = createService({
       findByIdForOrganization: vi.fn().mockResolvedValue(baseCampaign),
     });
@@ -86,6 +86,56 @@ describe("CampaignService", () => {
     ).rejects.toMatchObject({
       statusCode: 400,
       code: ERROR_CODES.VALIDATION_ERROR,
+    });
+
+    await expect(
+      service.updateCampaign(context, campaignId, {
+        startDate: new Date("2026-08-05T00:00:00.000Z"),
+      }),
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      code: ERROR_CODES.VALIDATION_ERROR,
+    });
+
+    expect(repo.updateByIdForOrganization).not.toHaveBeenCalled();
+  });
+
+  it("rejects cross-organization reads, updates, and archives", async () => {
+    const otherOrgId = new Types.ObjectId().toString();
+    const otherContext: OrganizationContext = {
+      organizationId: otherOrgId,
+      userId,
+    };
+
+    const { service, repo } = createService({
+      findByIdForOrganization: vi.fn().mockImplementation(async (org, id) => {
+        if (org === orgId && id === campaignId) {
+          return baseCampaign;
+        }
+        return null;
+      }),
+      archiveByIdForOrganization: vi.fn().mockResolvedValue(null),
+    });
+
+    await expect(
+      service.getCampaignById(otherContext, campaignId),
+    ).rejects.toMatchObject({
+      statusCode: 404,
+      code: ERROR_CODES.NOT_FOUND,
+    });
+
+    await expect(
+      service.updateCampaign(otherContext, campaignId, { name: "Hijack" }),
+    ).rejects.toMatchObject({
+      statusCode: 404,
+      code: ERROR_CODES.NOT_FOUND,
+    });
+
+    await expect(
+      service.archiveCampaign(otherContext, campaignId),
+    ).rejects.toMatchObject({
+      statusCode: 404,
+      code: ERROR_CODES.NOT_FOUND,
     });
 
     expect(repo.updateByIdForOrganization).not.toHaveBeenCalled();
