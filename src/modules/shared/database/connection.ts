@@ -81,22 +81,40 @@ export async function connectToDatabase(): Promise<Mongoose> {
     cached.promise = null;
   }
 
-  if (!cached.promise) {
-    cached.promise = mongoose
-      .connect(env.MONGODB_URI, {
-        bufferCommands: false,
-      })
-      .then((instance) => {
-        cached.conn = instance;
-        return instance;
-      })
-      .catch((error: unknown) => {
-        cached.conn = null;
-        cached.promise = null;
-        logger.error("Failed to connect to MongoDB", { error });
-        throw error;
-      });
-  }
+if (!cached.promise) {
+  cached.promise = mongoose
+    .connect(env.MONGODB_URI, {
+      bufferCommands: false,
+    })
+    .then(async (instance) => {
+      cached.conn = instance;
+
+      const db = instance.connection.db;
+
+      if (db) {
+        logger.info("MongoDB connected successfully", {
+          database: db.databaseName,
+        });
+
+        const collections = await db.listCollections().toArray();
+
+        logger.info("MongoDB collections", {
+          database: db.databaseName,
+          collections: collections.map((collection) => collection.name),
+        });
+      }
+
+      return instance;
+    })
+    .catch((error: unknown) => {
+      cached.conn = null;
+      cached.promise = null;
+
+      logger.error("Failed to connect to MongoDB", { error });
+
+      throw error;
+    });
+}
 
   cached.conn = await cached.promise;
   return cached.conn;
