@@ -5,15 +5,13 @@ import {
   MetaClient,
 } from "@/modules/social-accounts/providers/meta/meta.client";
 import { mapMetaErrorToAppError } from "@/modules/social-accounts/providers/meta/meta.errors";
-import {
-  DEFAULT_META_OAUTH_SCOPES,
-  MetaProvider,
-} from "@/modules/social-accounts/providers/meta/meta.provider";
+import { MetaProvider } from "@/modules/social-accounts/providers/meta/meta.provider";
 import type { MetaConfig } from "@/modules/social-accounts/providers/meta/meta.types";
 
 const testConfig: MetaConfig = {
   appId: "test_app_id",
   appSecret: "test_app_secret",
+  loginConfigId: "test_login_config_id",
   graphApiVersion: "v22.0",
   redirectUri: "http://localhost:3000/api/v1/social-accounts/connections/meta/callback",
   requestTimeoutMs: 5000,
@@ -31,20 +29,35 @@ describe("MetaProvider and MetaClient", () => {
     expect(() => getMetaConfigFromEnv({})).toThrow(/Meta integration is not configured/i);
   });
 
-  it("constructs authorization URL with configured version, redirect URI, state, and default scopes", () => {
+  it("fails clearly when META_LOGIN_CONFIG_ID is missing", () => {
+    expect(() =>
+      getMetaConfigFromEnv({
+        META_APP_ID: testConfig.appId,
+        META_APP_SECRET: testConfig.appSecret,
+        META_GRAPH_API_VERSION: testConfig.graphApiVersion,
+        META_OAUTH_REDIRECT_URI: testConfig.redirectUri,
+      }),
+    ).toThrowError(
+      expect.objectContaining({
+        statusCode: 503,
+        details: { missingKeys: ["META_LOGIN_CONFIG_ID"] },
+      }),
+    );
+  });
+
+  it("constructs Facebook Login for Business authorization URL with config_id and no scope parameter", () => {
     const provider = new MetaProvider(new MetaClient(testConfig, vi.fn()));
     const url = new URL(provider.buildAuthorizationUrl({ state: "opaque_state_123" }));
 
     expect(url.origin).toBe("https://www.facebook.com");
     expect(url.pathname).toBe("/v22.0/dialog/oauth");
     expect(url.searchParams.get("client_id")).toBe("test_app_id");
+    expect(url.searchParams.get("config_id")).toBe("test_login_config_id");
     expect(url.searchParams.get("redirect_uri")).toBe(testConfig.redirectUri);
     expect(url.searchParams.get("state")).toBe("opaque_state_123");
     expect(url.searchParams.get("response_type")).toBe("code");
-    expect(url.searchParams.get("scope")).toBe(DEFAULT_META_OAUTH_SCOPES.join(","));
-    expect(DEFAULT_META_OAUTH_SCOPES).toContain("ads_read");
-    expect(DEFAULT_META_OAUTH_SCOPES).toContain("ads_management");
-    expect(DEFAULT_META_OAUTH_SCOPES).not.toContain("business_management");
+    expect(url.searchParams.get("override_default_response_type")).toBe("true");
+    expect(url.searchParams.has("scope")).toBe(false);
   });
 
   it("discovers accessible ad accounts across multiple paginated pages", async () => {
@@ -153,6 +166,9 @@ describe("MetaProvider and MetaClient", () => {
     const shortLived = await provider.exchangeCodeForToken("auth_code_1");
     expect(shortLived.accessToken).toBe("short_tok");
     expect(shortLived.expiresAt).toBeInstanceOf(Date);
+
+    const exchangeUrl = new URL(String(fetchMock.mock.calls[0]?.[0]));
+    expect(exchangeUrl.searchParams.get("redirect_uri")).toBe(testConfig.redirectUri);
 
     const longLived = await provider.exchangeForLongLivedToken(shortLived.accessToken);
     expect(longLived.accessToken).toBe("long_tok");

@@ -19,6 +19,7 @@ export const envSchema = z.object({
   APP_BASE_URL: z.string().url().optional(),
   META_APP_ID: z.string().min(1).optional(),
   META_APP_SECRET: z.string().min(1).optional(),
+  META_LOGIN_CONFIG_ID: z.string().min(1).optional(),
   META_GRAPH_API_VERSION: z.string().min(1).optional(),
   META_OAUTH_REDIRECT_URI: z.string().url().optional(),
 });

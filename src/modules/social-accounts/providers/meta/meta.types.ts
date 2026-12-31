@@ -1,6 +1,7 @@
 export interface MetaConfig {
   appId: string;
   appSecret: string;
+  loginConfigId: string;
   graphApiVersion: string;
   redirectUri: string;
   requestTimeoutMs?: number;
@@ -19,7 +20,6 @@ export interface MetaUserIdentity {
 
 export interface MetaAuthorizationUrlInput {
   state: string;
-  scopes?: string[];
 }
 
 export interface MetaDiscoveredAdAccount {

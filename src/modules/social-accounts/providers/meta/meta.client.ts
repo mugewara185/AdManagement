@@ -34,11 +34,13 @@ export function getMetaConfigFromEnv(
 
   const appId = source.META_APP_ID?.trim();
   const appSecret = source.META_APP_SECRET?.trim();
+  const loginConfigId = source.META_LOGIN_CONFIG_ID?.trim();
   const graphApiVersion = source.META_GRAPH_API_VERSION?.trim();
   const redirectUri = source.META_OAUTH_REDIRECT_URI?.trim();
 
   if (!appId) missingKeys.push("META_APP_ID");
   if (!appSecret) missingKeys.push("META_APP_SECRET");
+  if (!loginConfigId) missingKeys.push("META_LOGIN_CONFIG_ID");
   if (!graphApiVersion) missingKeys.push("META_GRAPH_API_VERSION");
   if (!redirectUri) missingKeys.push("META_OAUTH_REDIRECT_URI");
 
@@ -49,6 +51,7 @@ export function getMetaConfigFromEnv(
   return {
     appId: appId!,
     appSecret: appSecret!,
+    loginConfigId: loginConfigId!,
     graphApiVersion: graphApiVersion!,
     redirectUri: redirectUri!,
   };
@@ -79,6 +82,10 @@ export class MetaClient {
 
   get appId(): string {
     return this.config.appId;
+  }
+
+  get loginConfigId(): string {
+    return this.config.loginConfigId;
   }
 
   get redirectUri(): string {

@@ -19,13 +19,6 @@ import type {
 
 const META_OAUTH_DIALOG_ORIGIN = "https://www.facebook.com";
 
-/**
- * Default scopes for AdManagement Meta integration (reading + future publishing).
- * Does not request `business_management` unless a specific endpoint requires it.
- * Note: App Review / permissions approval must be verified in Meta Developer Console.
- */
-export const DEFAULT_META_OAUTH_SCOPES = ["ads_read", "ads_management"] as const;
-
 const DEFAULT_AD_ACCOUNTS_PAGE_SIZE = 50;
 const DEFAULT_AD_ACCOUNTS_MAX_PAGES = 10;
 
@@ -33,20 +26,18 @@ export class MetaProvider implements MetaOAuthProvider {
   constructor(private readonly client: MetaClient) {}
 
   buildAuthorizationUrl(input: MetaAuthorizationUrlInput): string {
-    const scopes =
-      input.scopes && input.scopes.length > 0
-        ? input.scopes
-        : [...DEFAULT_META_OAUTH_SCOPES];
-
+    // Facebook Login for Business determines permissions from the saved `config_id`,
+    // so we intentionally do not send a separately hardcoded `scope` parameter.
     const url = new URL(
       `/${this.client.graphApiVersion}/dialog/oauth`,
       META_OAUTH_DIALOG_ORIGIN,
     );
     url.searchParams.set("client_id", this.client.appId);
+    url.searchParams.set("config_id", this.client.loginConfigId);
     url.searchParams.set("redirect_uri", this.client.redirectUri);
     url.searchParams.set("state", input.state);
     url.searchParams.set("response_type", "code");
-    url.searchParams.set("scope", scopes.join(","));
+    url.searchParams.set("override_default_response_type", "true");
 
     return url.toString();
   }
